@@ -65,7 +65,7 @@ RUN <<-'EOT'
 	echo -e "[+] vapoursynth, ffmpeg and other tools Installation with pacman"
 	paru -S --noconfirm --needed ${PARU_OPTS} ffmpeg ffms2 mkvtoolnix-cli numactl uv vapoursynth onetbb
 	export pkgs=(vapoursynth-api3-headers) && _custPKGBuilder
-	sudo uv pip install --system --break-system-packages vapoursynth-lsmas vapoursynth-akarin nativeres soifunc kagefunc vsjetpack[full,gpu,vulkan] vsview --extra-index-url https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple
+	sudo uv pip install --system --break-system-packages vapoursynth-lsmas vapoursynth-akarin nativeres soifunc kagefunc vapoursynth-vszip vsjetpack[full,gpu,vulkan] vsview --extra-index-url https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple
 	whereis vapoursynth || true
 	whereis vspipe || true
 	PLUGINDIR=$(python -c "import vapoursynth; print(vapoursynth.get_plugin_dir())")
