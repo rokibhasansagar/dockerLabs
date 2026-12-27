@@ -75,9 +75,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # Exponential asymptote: Retains steep stagger for early jobs
-          # but aggressively flattens to a strict absolute maximum of 12.0 seconds.
+          # but aggressively flattens to a strict absolute maximum of 20.0 seconds.
           RUNNER=${{ matrix.runner }}
-          DELAY=$(awk "BEGIN { printf \"%.1f\", 12.0 - 11.9 * exp(-0.32 * ($RUNNER - 1)) }")
+          DELAY=$(awk "BEGIN { printf \"%.1f\", 20.0 - 19.9 * exp(-0.19 * ($RUNNER - 1)) }")
           echo "Staggering API check by $DELAY seconds to allow faster jobs to sync..."
           sleep $DELAY
           echo "Querying GitHub API for existing locks in this workflow run..."
