@@ -61,6 +61,7 @@ RUN pacman -Sy --root /rootfs --config ./etc/pacman.conf --dbpath /rootfs/var/li
     glibc \
     libstdc++ \
     libgcc \
+    libatomic \
     curl \
     wget \
     ca-certificates \
