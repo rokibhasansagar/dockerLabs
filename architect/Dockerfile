@@ -20,9 +20,9 @@ RUN sudo pacman-key --init && \
 
 RUN <<-'EOS'
 	set -xe
-	# Update System Immediately \
+	# Update System Immediately
 	sudo pacman -Syu --noconfirm 2>/dev/null
-	# re-Install base-devel \
+	# re-Install base-devel
 	sudo pacman -S --noconfirm --needed base-devel
 	echo -e "[+] List of Packages Before Actual Operation:"
 	echo -e "$(sudo pacman -Q | awk '{print $1}' | sed -z 's/\n/ /g;s/\s$/\n/g')" 2>/dev/null
@@ -65,26 +65,110 @@ RUN <<-'EOT'
 	echo -e "[+] vapoursynth, ffmpeg and other tools Installation with pacman"
 	paru -S --noconfirm --needed ${PARU_OPTS} ffmpeg ffms2 mkvtoolnix-cli numactl uv vapoursynth onetbb
 	export pkgs=(vapoursynth-api3-headers) && _custPKGBuilder
-	sudo uv pip install --system --break-system-packages vapoursynth-lsmas vapoursynth-akarin nativeres soifunc kagefunc vapoursynth-vszip vsjetpack[full,gpu,vulkan] vsview --extra-index-url https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple
+	sudo uv pip install --system --break-system-packages \
+	  vapoursynth-lsmas vapoursynth-akarin nativeres kagefunc vapoursynth-vszip \
+	  'vsjetpack[full,gpu,vulkan]' vsview \
+	  --extra-index-url https://jaded-encoding-thaumaturgy.github.io/vs-wheels/simple
 	whereis vapoursynth || true
 	whereis vspipe || true
-	PLUGINDIR=$(python -c "import vapoursynth; print(vapoursynth.get_plugin_dir())")
+	PLUGINDIR=$(python3 -c "import vapoursynth; print(vapoursynth.get_plugin_dir())")
 	echo -e "PlugDir == ${PLUGINDIR}"
 	libtool --finish "${PLUGINDIR}" &>/dev/null
 	export pkgs=(av1an-git) && _custPKGBuilder
-	export pkgs=(x265) && _uninstPKG
+	export unpkgs=(x265) && _uninstPKG
 	export pkgs=(x265-git) && _custPKGBuilder
-	echo "Testing VapourSynth lsmas Autoloading..."
-	python3 -c "import vapoursynth; core = vapoursynth.core; plugins = [p.name for p in core.plugins()]; print('Successfully loaded plugins:', plugins); assert any('lsmash' in p.lower() for p in plugins), 'Plugin failed to autoload!'; print('✅ SUCCESS: Plugin autoloaded correctly!')"
-	export pythondir=$(python -c "import os;print(os.path.dirname(os.__file__))")
+	export pythondir=$(python3 -c "import os; print(os.path.dirname(os.__file__))")
 	libtool --finish /usr/lib &>/dev/null
-	libtool --finish ${pythondir}/site-packages &>/dev/null
+	libtool --finish "${pythondir}/site-packages" &>/dev/null
 	sudo ldconfig 2>/dev/null
 	echo -e "[+] Plugins Installation Block Starts Here"
 	# export pkgs=({vapoursynth-plugin-,}waifu2x-ncnn-vulkan-git) && _custPKGBuilder
 	cd /tmp && ( sudo pacman -Rdd nvidia-utils --noconfirm 2>/dev/null || true ) && paru -S --noconfirm --needed ${PARU_OPTS} vulkan-swrast
 	libtool --finish /usr/lib/vapoursynth &>/dev/null
 	sudo ldconfig 2>/dev/null
+
+	echo "[?] VapourSynth Plugin & Module Audit (builder)"
+	python3 - <<'EOF'
+	import importlib
+	import inspect
+	import vapoursynth as vs
+
+	core = vs.core
+
+	def check_core_ns(ns_name: str, attrs: list[str]) -> None:
+	    ns = getattr(core, ns_name, None)
+	    print(f"\n[core.{ns_name}] present={ns is not None}")
+	    if ns is None:
+	        return
+	    available = sorted(n for n in dir(ns) if not n.startswith("_"))
+	    print(f"  exposed ({len(available)}): {', '.join(available)}")
+	    for attr in attrs:
+	        fn = getattr(ns, attr, None)
+	        if callable(fn):
+	            try:
+	                sig = str(inspect.signature(fn))
+	            except Exception:
+	                sig = "(signature unavailable)"
+	            print(f"  OK  {ns_name}.{attr}{sig}")
+	        else:
+	            print(f"  ERR {ns_name}.{attr} (missing)")
+
+	def check_module(mod_name: str, attrs: list[str] | None = None) -> None:
+	    try:
+	        mod = importlib.import_module(mod_name)
+	    except Exception as exc:
+	        print(f"  ERR import {mod_name}: {exc}")
+	        return
+	    ver = getattr(mod, "__version__", None)
+	    ver_str = f" v{ver}" if ver else ""
+	    print(f"  OK  import {mod_name}{ver_str}")
+	    for attr in (attrs or []):
+	        present = hasattr(mod, attr)
+	        print(f"      {'OK ' if present else 'ERR'} {mod_name}.{attr}")
+
+	print(f"VapourSynth version: {vs.__version__}")
+	print(f"Plugin dir: {vs.get_plugin_dir()}")
+
+	check_core_ns("lsmas", ["LWLibavSource"])
+	check_core_ns("std", ["ShufflePlanes", "CopyFrameProps", "CropRel", "MaskedMerge"])
+	check_core_ns("resize", ["Bicubic", "Spline36"])
+	check_core_ns("vszip", ["BM3D", "NLMeans", "Deband", "DebandF3K", "EEDI3", "NNEDI3", "DFTTest", "Tonemap", "Dither"])
+	check_core_ns("mvu", ["Super", "AnalyseMany", "Degrain"])
+	check_core_ns("mv", ["Super", "Analyse", "Degrain1"])
+	check_core_ns("bm3d", ["BM3D", "VAggregate"])
+	check_core_ns("knlm", ["KNLMeansCL"])
+	check_core_ns("neo_f3kdb", ["Deband"])
+	check_core_ns("descale", ["Debicubic"])
+	check_core_ns("dfttest2", ["DFTTest"])
+	check_core_ns("dfttest", ["DFTTest"])
+
+	print("\n[python modules]")
+	check_module("vstools", ["core", "depth", "initialize_clip", "get_h"])
+	check_module("vskernels", ["Bicubic", "Lanczos", "Spline36", "Catrom"])
+	check_module("vsmasktools", ["dre_edgemask"])
+	check_module("vsdehalo", ["fine_dehalo"])
+	check_module("vsaa", ["based_aa"])
+	check_module("havsfunc", ["SMDegrain", "FineDehalo"])
+	check_module("awsmfunc", ["bbmod"])
+
+	plugins = [p.name for p in core.plugins()]
+	print("\nAutoloaded plugins:", plugins)
+	assert any("lsmash" in p.lower() for p in plugins), "lsmas plugin failed to autoload!"
+	print("✅ SUCCESS: Plugin autoloaded correctly!")
+	EOF
+
+	python3 - <<'EOF'
+	import vapoursynth as vs
+	from vstools import core, depth
+
+	c = core.std.BlankClip(width=64, height=64, format=vs.YUV420P16, length=1)
+	if hasattr(core, "vszip") and hasattr(core.vszip, "Deband"):
+	    c = core.vszip.Deband(c, range=15, y=40, cb=28, cr=28, grain=8)
+	c = depth(c, 10)
+	c.set_output()
+	print("\n[smoke test] OK: BlankClip pipeline constructed cleanly")
+	EOF
+
 	echo -e "[+] List of All Packages After Base Installation:"
 	echo -e "$(sudo pacman -Q | awk '{print $1}' | sed -z 's/\n/ /g;s/\s$/\n/g')" 2>/dev/null
 	echo -e "[>] PacCache Investigation"
@@ -100,7 +184,7 @@ RUN <<-'EOT'
 	( SvtAv1EncApp --version || true )
 	ls -lAog /home/app/.cache/paru/pkgbuilds/*/*.pkg.tar.zst /var/cache/pacman/pkg/*.pkg.tar.zst
 	echo -e "[<] Cleanup"
-	find "${pythondir}" "${PLUGINDIR}" -depth -type d -name __pycache__ -exec sudo rm -rf '{}' + 2>/dev/null  # /usr/share/
+	find "${pythondir}" "${PLUGINDIR}" -depth -type d -name __pycache__ -exec sudo rm -rf '{}' + 2>/dev/null
 	( sudo pacman -Rdd cmake ninja clang yasm meson rust cargo-c compiler-rt base-devel zlib-ng --noconfirm 2>/dev/null || true )
 	sudo rm -rf /root/.cache /tmp/* /var/lib/pacman/sync/* /var/cache/pacman/pkg/* /home/app/.cache/zig/* /home/app/.cache/yay/* /home/app/.cache/paru/{clone,pkgbuilds}/* /home/app/.cargo/* 2>/dev/null
 	echo -e "[+] List of All Packages At The End Of All Process:"
